@@ -196,6 +196,10 @@ export interface MinifyOptions {
     parse?: ParseOptions;
     safari10?: boolean;
     sourceMap?: boolean | SourceMapOptions;
+    /** Top-level alias for `sourceMap.urlPolicy`. */
+    urlPolicy?: SourceMapUrlPolicy;
+    /** Flat alias for `sourceMap.urlPolicy`. */
+    sourceMapUrlPolicy?: SourceMapUrlPolicy;
     toplevel?: boolean;
 }
 
@@ -203,6 +207,62 @@ export interface MinifyOutput {
     code?: string;
     map?: EncodedSourceMap | string;
     decoded_map?: DecodedSourceMap | null;
+}
+
+export type SourceMapUrlPolicyAction = "throw" | "strip" | "warn";
+
+export type SourceMapUrlPolicyPredicate = (url: string, parsed?: unknown) => boolean | void;
+
+/**
+ * Security policy for `sourceMappingURL` values written into the output
+ * code.  When omitted (or `true`), the secure default is used: relative
+ * paths and Terser-generated inline `data:application/json` maps are
+ * allowed; dangerous schemes (`javascript:`, `vbscript:`, `file:`,
+ * non-JSON `data:` URLs), URLs containing credentials and external
+ * origins are rejected with an error naming the original URL.
+ *
+ * `false` disables the policy entirely (trusted builds only). A function
+ * is used as a custom predicate (return `false` to deny). An array is
+ * shorthand for `allowedHosts`.
+ */
+export interface SourceMapUrlPolicyOptions {
+    /** Allow relative references (`out.js.map`, `./a/b.map`, `/x.map`). Default: true. */
+    allowRelative?: boolean;
+    /** Allow inline `data:application/json` source maps (including `url: "inline"`). Default: true. */
+    allowInlineData?: boolean;
+    /** Allow absolute http(s) URLs whose origin matches `origin`. Default: true when `origin` is set. */
+    allowSameOrigin?: boolean;
+    /** Reference origin for the same-origin rule, e.g. `"https://app.example.com"`. */
+    origin?: string;
+    /** Explicit allowed hosts/origins, e.g. `["cdn.example.com", "*.static.example.com", "https://secure.example.com:8443"]`. */
+    allowedHosts?: string[];
+    /** Extra schemes permitted for absolute URLs, e.g. `["ftp"]`. */
+    allowedSchemes?: string[];
+    /** Allow `user:pass@host` credentials in URLs. Default: false. */
+    allowCredentials?: boolean;
+    /** Allow any `data:` URL (not only inline application/json maps). Default: false. */
+    allowDataUrls?: boolean;
+    /** Allow any http(s) host (disables the external-origin default deny). Default: false. */
+    allowExternal?: boolean;
+    /** Regular expressions matched against the trimmed URL; a match allows it (credentials still blocked). */
+    patterns?: (RegExp | string)[];
+    /** What to do with a violating directive: `"throw"` (default), `"strip"` or `"warn"`. */
+    onViolation?: SourceMapUrlPolicyAction;
+    /** Custom predicate; return `false` to deny the URL. */
+    urlValidator?: SourceMapUrlPolicyPredicate;
+}
+
+export type SourceMapUrlPolicy =
+    | boolean
+    | SourceMapUrlPolicyOptions
+    | SourceMapUrlPolicyPredicate
+    | string
+    | string[];
+
+export class SourceMapUrlPolicyError extends Error {
+    code: "SOURCE_MAP_URL_NOT_ALLOWED";
+    url: string;
+    reason: string;
 }
 
 export interface SourceMapOptions {
@@ -213,7 +273,20 @@ export interface SourceMapOptions {
     root?: string;
     asObject?: boolean;
     url?: string | 'inline';
+    /** Security policy for the emitted `sourceMappingURL` (see SourceMapUrlPolicyOptions). */
+    urlPolicy?: SourceMapUrlPolicy;
+    /** Alias for `urlPolicy`. */
+    sourceMapUrlPolicy?: SourceMapUrlPolicy;
+    /** Flat shorthand for `urlPolicy: { allowedHosts: [...] }`. */
+    urlAllowlist?: string[];
 }
+
+export function createSourceMapUrlPolicy(options?: SourceMapUrlPolicy): {
+    check(url: string): { allowed: boolean; url: string; reason?: string; message?: string };
+    assert(url: string): void;
+};
+export function isSourceMapUrlAllowed(url: string, options?: SourceMapUrlPolicy): boolean;
+export function assertSourceMapUrlAllowed(url: string, options?: SourceMapUrlPolicy): void;
 
 export function minify(files: string | string[] | { [file: string]: string }, options?: MinifyOptions): Promise<MinifyOutput>;
 export function minify_sync(files: string | string[] | { [file: string]: string }, options?: MinifyOptions): MinifyOutput;

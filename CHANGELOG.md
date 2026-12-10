@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Add a source map URL security policy (`sourceMap.urlPolicy`) which validates every emitted `sourceMappingURL` directive, including the `sourceMap.url` value and legacy comments preserved from the input. Relative paths and inline `data:application/json` maps are allowed by default; dangerous schemes (`javascript:`, etc.), credentials and external origins are rejected with an error naming the original URL. The policy supports relative / same-origin / explicit-host allow rules, predicate functions and a `strip`/`warn` violation action, and performs no network access.
+
 ## v5.51.3
 
 - Fix source code leak through sourceMap.content (input sourcemap)

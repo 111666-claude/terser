@@ -3,6 +3,14 @@ import "./lib/mozilla-ast.js";
 import { minify } from "./lib/minify.js";
 
 export { minify, minify_sync } from "./lib/minify.js";
+export {
+    SourceMapUrlPolicyError,
+    createSourceMapUrlPolicy,
+    isSourceMapUrlAllowed,
+    assertSourceMapUrlAllowed,
+    find_source_map_directives,
+    enforce_source_map_urls,
+} from "./lib/sourcemap-url-policy.js";
 export { run_cli as _run_cli } from "./lib/cli.js";
 
 export async function _default_options() {
