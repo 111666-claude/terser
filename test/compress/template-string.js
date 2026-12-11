@@ -951,3 +951,71 @@ template_string_nested: {
         "0\\n 1",
     ]
 }
+
+tagged_template_yield_prefix_keeps_parens: {
+    input: {
+        function* f() {
+            return (yield tag)`a${1}c`;
+        }
+        function* g() {
+            return (yield tag)`a${yield 1}c`;
+        }
+        function* h() {
+            return (yield)`a${1}c`;
+        }
+    }
+    expect_exact: "function*f(){return(yield tag)`a${1}c`}function*g(){return(yield tag)`a${yield 1}c`}function*h(){return(yield)`a${1}c`}"
+}
+
+tagged_template_await_prefix_keeps_parens: {
+    input: {
+        async function f() {
+            return (await tag)`a${1}c`;
+        }
+        async function g() {
+            return (await tag)`a${await 1}c`;
+        }
+    }
+    expect_exact: "async function f(){return(await tag)`a${1}c`}async function g(){return(await tag)`a${await 1}c`}"
+}
+
+tagged_template_yield_prefix_runtime: {
+    input: {
+        function* f(tag) {
+            return (yield tag)`a${1}c`;
+        }
+        var tag = function(strings, value) {
+            return strings[0] + value + strings[1];
+        };
+        var it = f(tag);
+        var yielded = it.next().value;
+        console.log(typeof yielded);
+        console.log(it.next(yielded).value);
+    }
+    expect_stdout: [
+        "function",
+        "a1c",
+    ]
+}
+
+tagged_template_await_prefix_runtime: {
+    input: {
+        async function f(tag) {
+            return (await Promise.resolve(tag))`a${1}c`;
+        }
+        var tag = function(strings, value) {
+            return strings[0] + value + strings[1];
+        };
+        f(tag);
+    }
+    expect_exact: "async function f(tag){return(await Promise.resolve(tag))`a${1}c`}var tag=function(strings,value){return strings[0]+value+strings[1]};f(tag);"
+}
+
+plain_tagged_template_unchanged: {
+    input: {
+        function f() {
+            return tag`a${1}c`;
+        }
+    }
+    expect_exact: "function f(){return tag`a${1}c`}"
+}
