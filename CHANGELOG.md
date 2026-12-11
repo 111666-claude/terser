@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Add `mergeSourceMaps` / `mergeChunkBundle` in `lib/sourcemap-merge.js` for atomically merging the SourceMaps of multiple minified chunks. Same-named sources with different contents keep distinct identities (default `name.js`, `name.js#2`, ...), mappings are shifted by each fragment's output offset, and source/name indices are rewritten into one global space. Empty and sectioned fragments are supported; corrupt fragments and `AbortSignal` cancellation reject the whole merge without publishing a partial map. `AtomicSourceMapStore` keeps the last complete result with per-run identity state (no cross-retry name cache), and `mergeSourceMapsToFile` publishes via temp file plus rename. The API is exported from `main.js` with TypeScript declarations and a mocha acceptance suite.
+
 ## v5.51.2
 
 - Roll back fix for ambiguously scoped default args, due to issues that came up without clear reproduction

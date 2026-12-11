@@ -679,6 +679,102 @@ If you're using the `X-SourceMap` header instead, you can just omit `sourceMap.u
 
 If you happen to need the source map as a raw object, set `sourceMap.asObject` to `true`.
 
+### Merging source maps from multiple chunks
+
+When several independently minified chunks are concatenated into one bundle,
+each chunk has its own SourceMap with positions relative to that chunk.  If
+two chunks contain different source files that happen to share a name (for
+example both declare `sources: ["src/foo.js"]` but carry different
+`sourcesContent`), merging the `sources` arrays by name collapses the two
+identities onto one index and every stack frame resolves to the first
+source.
+
+The `mergeSourceMaps` helper (also exported from `terser` and available as
+`lib/sourcemap-merge.js`) performs an atomic, identity-preserving merge:
+
+- generated positions are shifted by each fragment's placement in the
+  concatenated output (explicit `offset`, or offsets derived from each
+  fragment's `code` and the `separator`);
+- source and name indices are rewritten into one global index space;
+- same name + different content becomes distinct source identities
+  (`src/foo.js` and `src/foo.js#2` by default), while a single-fragment
+  merge keeps the original `sources` exactly;
+- empty fragments and sectioned maps are handled;
+- a corrupt fragment or an abort rejects the whole merge — no partial map
+  is ever returned or published.  All identity state is created per merge
+  run, so a cancelled attempt cannot leave a name cache that a retry would
+  reuse.
+
+```javascript
+import { mergeSourceMaps, mergeChunkBundle } from "terser";
+
+// Each fragment is a map object, a JSON map string, a data: URL, null
+// (empty fragment), or a descriptor carrying the chunk code and placement.
+const merged = await mergeSourceMaps([
+    { id: "chunk-a", code: codeA, map: mapA }, // sources: ["src/foo.js"], content A
+    { id: "chunk-b", code: codeB, map: mapB }, // sources: ["src/foo.js"], content B
+    { id: "empty", code: "", map: { version: 3, sources: [], mappings: "" } },
+    { id: "chunk-c", code: codeC, map: mapC },
+]);
+// merged.sources === ["src/foo.js", "src/foo.js#2", "src/bar.js"]
+// merged.sourcesContent aligns with those identities, and every mapping
+// is shifted to the chunk's offset in the concatenated output.
+
+// Or concatenate the codes with the same geometry used for the offsets:
+const bundle = await mergeChunkBundle([
+    { code: codeA, map: mapA },
+    { code: codeB, map: mapB },
+]);
+// bundle.code is codeA + "\n" + codeB; bundle.map is the merged map.
+```
+
+Offsets can also be supplied explicitly (`offset: { line, column }` or
+`[line, column]` per fragment, or via `options.offsets` as an array or
+callback).  The duplicate-identity policy is selected with `strategy`:
+
+- `"unique"` (default): the first content bucket keeps the declared name;
+  later same-name/different-content buckets get deterministic `#2`, `#3`
+  suffixes; same name + identical content is deduplicated;
+- `"keep"`: every occurrence keeps its name string but gets its own source
+  index and content entry;
+- `"namespace"`: colliding identities are qualified with the fragment id
+  (`chunk-b/src/foo.js`);
+- `"hash"`: a short content-hash suffix;
+- a function `(occurrence) => identity` for fully custom identities.
+
+Cancellation and atomic publication are handled by `AtomicSourceMapStore`
+(`createSourceMapMergeStore`).  The store keeps the last complete map and
+swaps the reference only after a merge fully succeeds; readers always see
+either the previous complete result or the new complete result:
+
+```javascript
+import { createSourceMapMergeStore } from "terser";
+
+const store = createSourceMapMergeStore({ initialMap: previousGoodMap });
+
+const controller = new AbortController();
+const pending = store.merge(fragments, {
+    signal: controller.signal,
+    onFragment({ index }) {
+        if (index === 1) controller.abort(); // cancel after the 2nd fragment
+    },
+});
+await pending.catch(() => {});
+store.getMap(); // still `previousGoodMap` — the cancelled merge published nothing
+
+const next = await store.merge(fragments); // fresh per-run identity state
+store.download(); // { filename, contentType, content } of the complete map
+```
+
+`mergeSourceMapsToFile(fragments, "bundle.js.map")` merges and then writes
+via a temporary file plus atomic rename; a corrupt or cancelled merge
+leaves any existing target file untouched and removes its temp file.  Failures
+throw `SourceMapMergeError` with a stable `code`
+(`SOURCE_MAP_MERGE_CORRUPT_FRAGMENT`, `SOURCE_MAP_MERGE_ABORTED`,
+`SOURCE_MAP_MERGE_INVALID_OFFSET`, ...) and, for fragment problems,
+`fragmentIndex` / `fragmentId`.  `mergeSourceMapsSync` is the synchronous
+variant for already-materialized fragment arrays.
+
 <!-- API_REFERENCE:END -->
 
 <!-- OPTIONS:START -->

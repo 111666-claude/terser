@@ -217,3 +217,283 @@ export interface SourceMapOptions {
 
 export function minify(files: string | string[] | { [file: string]: string }, options?: MinifyOptions): Promise<MinifyOutput>;
 export function minify_sync(files: string | string[] | { [file: string]: string }, options?: MinifyOptions): MinifyOutput;
+
+/***********************************************************************
+ * Atomic identity-preserving source-map merging (lib/sourcemap-merge.js)
+ */
+
+export type SourceMapMergeErrorCode =
+    | "SOURCE_MAP_MERGE_INVALID_ARGUMENT"
+    | "SOURCE_MAP_MERGE_CORRUPT_FRAGMENT"
+    | "SOURCE_MAP_MERGE_ABORTED"
+    | "SOURCE_MAP_MERGE_INVALID_OFFSET"
+    | "SOURCE_MAP_MERGE_UNSUPPORTED_MAP";
+
+export declare const MERGE_ERROR_CODES: {
+    readonly INVALID_ARGUMENT: "SOURCE_MAP_MERGE_INVALID_ARGUMENT";
+    readonly CORRUPT_FRAGMENT: "SOURCE_MAP_MERGE_CORRUPT_FRAGMENT";
+    readonly ABORTED: "SOURCE_MAP_MERGE_ABORTED";
+    readonly INVALID_OFFSET: "SOURCE_MAP_MERGE_INVALID_OFFSET";
+    readonly UNSUPPORTED_MAP: "SOURCE_MAP_MERGE_UNSUPPORTED_MAP";
+};
+
+export type SourceIdentityStrategyName = "unique" | "keep" | "namespace" | "hash";
+
+/** A decoded VLQ segment: `[genCol]`, `[genCol, src, origLine, origCol]` or with name index. */
+export type DecodedMapSegment =
+    | [number]
+    | [number, number, number, number]
+    | [number, number, number, number, number];
+export type DecodedSourceMapMappings = DecodedMapSegment[][];
+
+export interface SourceMapMergeOffset {
+    /** Zero-based generated line offset. */
+    line: number;
+    /** Zero-based column offset applied to the fragment's first line. */
+    column: number;
+}
+
+/**
+ * One minified chunk plus its own SourceMap.  `map` may be a map object,
+ * a JSON string, a `data:application/json;base64,...` URL, or null for an
+ * empty fragment.  `code` is the chunk's generated text used to derive
+ * offsets when no explicit offset is given.
+ */
+export interface SourceMapFragment {
+    id?: string;
+    name?: string;
+    code?: string;
+    map?: EncodedSourceMap | SectionedSourceMapInput | string | null;
+    offset?: SourceMapMergeOffset | [number, number];
+    lineOffset?: number;
+    columnOffset?: number;
+}
+
+export interface SourceIdentityOccurrence {
+    name: string;
+    content: string | null;
+    fragmentIndex: number;
+    fragmentId: string | null;
+    sourceIndex: number;
+    registry: SourceIdentityRegistry;
+}
+
+export type SourceIdentityResolver = (occurrence: SourceIdentityOccurrence) => string;
+
+export type SourceIdentityStrategy = SourceIdentityStrategyName | SourceIdentityResolver;
+
+export interface SourceMapFragmentProgress {
+    index: number;
+    id: string | null;
+    placement: SourceMapMergeOffset;
+    fragment: SourceMapFragment;
+}
+
+export interface SourceMapMergeOptions {
+    /** Join separator used when deriving offsets from fragment `code`. Default: `"\n"`. */
+    separator?: string;
+    /** Duplicate source-name policy. Default: `"unique"`. */
+    strategy?: SourceIdentityStrategy;
+    /** Reuse one identity for same name + identical content. Default: true. */
+    dedupeSameContent?: boolean;
+    /** Carry `sourcesContent`: true / false / `"auto"` (default). */
+    includeSourcesContent?: boolean | "auto";
+    /** `file` field of the merged map. */
+    file?: string;
+    /** `sourceRoot` field of the merged map. */
+    sourceRoot?: string;
+    /** Abort between fragments; a failed merge never returns a partial map. */
+    signal?: AbortSignal;
+    /** Per-fragment offsets (array or callback); overrides code geometry. */
+    offsets?: SourceMapMergeOffset[] | Array<[number, number]> |
+        ((rawFragment: unknown, normalized: SourceMapFragment, index: number) =>
+            SourceMapMergeOffset | [number, number] | null | undefined | Promise<SourceMapMergeOffset | [number, number] | null | undefined>);
+    /** Called after each fragment is incorporated; may be async. */
+    onFragment?: (progress: SourceMapFragmentProgress) => void | Promise<void>;
+    /** Number of fragments when the input is a loader function. */
+    fragmentCount?: number;
+    /** Resolve `{ map, report }` instead of the map. Default: false. */
+    report?: boolean;
+}
+
+export interface SourceMapMergePlacementReport extends SourceMapMergeOffset {
+    fragmentIndex: number;
+    id: string | null;
+    units: number;
+}
+
+export interface SourceMapIdentityReport {
+    index: number;
+    identity: string;
+    contentLength: number | null;
+}
+
+export interface SourceMapMergeReport {
+    fragmentCount: number;
+    unitCount: number;
+    sourceCount: number;
+    nameCount: number;
+    segmentCount: number;
+    mappingsLength: number;
+    placements: SourceMapMergePlacementReport[];
+    identities: SourceMapIdentityReport[];
+}
+
+export interface SourceMapMergeResultWithReport {
+    map: EncodedSourceMap;
+    report: SourceMapMergeReport;
+}
+
+export type SourceMapFragmentLike =
+    | SourceMapFragment
+    | EncodedSourceMap
+    | SectionedSourceMapInput
+    | string
+    | null
+    | undefined;
+
+export type SourceMapFragmentStream =
+    | SourceMapFragmentLike[]
+    | Iterable<SourceMapFragmentLike | Promise<SourceMapFragmentLike>>
+    | AsyncIterable<SourceMapFragmentLike>
+    | ((index: number, all?: number) => SourceMapFragmentLike | Promise<SourceMapFragmentLike>);
+
+export interface SourceMapMergeBag extends SourceMapMergeOptions {
+    fragments?: SourceMapFragmentStream;
+    input?: SourceMapFragmentStream;
+    list?: SourceMapFragmentStream;
+    load?: (index: number, all?: number) => SourceMapFragmentLike | Promise<SourceMapFragmentLike>;
+}
+
+export type SourceMapMergeInput = SourceMapFragmentStream | SourceMapMergeBag;
+
+export declare class SourceMapMergeError extends Error {
+    name: "SourceMapMergeError";
+    code: SourceMapMergeErrorCode | string;
+    fragmentIndex?: number;
+    fragmentId?: string;
+    reason?: string;
+    cause?: unknown;
+    constructor(message: string, info?: {
+        code?: SourceMapMergeErrorCode | string;
+        fragmentIndex?: number;
+        fragmentId?: string | null;
+        reason?: string;
+        cause?: unknown;
+    });
+}
+
+export declare class SourceMapMergeAbortError extends SourceMapMergeError {
+    name: "AbortError";
+    code: "SOURCE_MAP_MERGE_ABORTED";
+}
+
+export declare function isSourceMapMergeAbortError(error: unknown): boolean;
+
+export declare function decodeSourceMapMappings(mappings: string, context?: string): DecodedSourceMapMappings;
+export declare function encodeSourceMapMappings(decoded: DecodedSourceMapMappings): string;
+
+export declare class SourceIdentityRegistry {
+    constructor(options?: {
+        strategy?: SourceIdentityStrategy;
+        dedupeSameContent?: boolean;
+    });
+    readonly sources: string[];
+    readonly contents: (string | null)[];
+    readonly names: string[];
+    readonly records: SourceMapIdentityReport[];
+    name_index_for(name: string): number;
+    source_index_for(occurrence: SourceIdentityOccurrence): number;
+}
+
+/**
+ * Merge multiple chunk source maps into one SourceMap v3 document while
+ * preserving the identity of same-named but differently-content sources.
+ * The merge is atomic: corruption or abort rejects and no partial map is
+ * returned. All identity state is local to the call.
+ */
+export declare function mergeSourceMaps(
+    fragments: SourceMapMergeInput | SourceMapFragment | EncodedSourceMap | string | null | undefined,
+    options?: SourceMapMergeOptions
+): Promise<EncodedSourceMap>;
+export declare function mergeSourceMaps(
+    fragments: SourceMapMergeInput,
+    options: SourceMapMergeOptions & { report: true }
+): Promise<SourceMapMergeResultWithReport>;
+
+/** Synchronous variant for materialized arrays / synchronous iterables. */
+export declare function mergeSourceMapsSync(
+    fragments: SourceMapFragment[] | EncodedSourceMap[] | Iterable<SourceMapFragment | EncodedSourceMap>,
+    options?: SourceMapMergeOptions
+): EncodedSourceMap;
+
+export interface MergedChunkBundle {
+    code: string;
+    map: EncodedSourceMap;
+}
+
+export interface MergedChunkBundleWithReport extends MergedChunkBundle {
+    report: SourceMapMergeReport;
+}
+
+/** Concatenate chunk code with `separator` and merge maps with matching offsets. */
+export declare function mergeChunkBundle(
+    chunks: Array<SourceMapFragment | string>,
+    options?: SourceMapMergeOptions & { report?: false }
+): Promise<MergedChunkBundle>;
+export declare function mergeChunkBundle(
+    chunks: Array<SourceMapFragment | string>,
+    options: SourceMapMergeOptions & { report: true }
+): Promise<MergedChunkBundleWithReport>;
+
+export interface SourceMapDownloadArtifact {
+    filename: string;
+    contentType: string;
+    content: string;
+}
+
+/**
+ * Stateful atomic publisher: holds the last fully published map. A merge is
+ * built in local state and the reference is swapped only on full success,
+ * so readers observe either the complete old result or the complete new
+ * result. The store keeps no cross-merge name/identity cache.
+ */
+export declare class AtomicSourceMapStore {
+    constructor(options?: {
+        initialMap?: EncodedSourceMap;
+        initial?: EncodedSourceMap;
+        current?: EncodedSourceMap;
+        mergeOptions?: SourceMapMergeOptions;
+    });
+    readonly revision: number;
+    readonly publishedAt: string | null;
+    readonly current: EncodedSourceMap | null;
+    hasResult(): boolean;
+    getMap(): EncodedSourceMap | null;
+    snapshot(): { revision: number; publishedAt: string | null; map: EncodedSourceMap } | null;
+    download(filename?: string): SourceMapDownloadArtifact | null;
+    merge(fragments: SourceMapMergeInput | SourceMapFragment | EncodedSourceMap | string, options?: SourceMapMergeOptions): Promise<EncodedSourceMap>;
+    replace(fragments: SourceMapMergeInput | SourceMapFragment | EncodedSourceMap | string, options?: SourceMapMergeOptions): Promise<EncodedSourceMap>;
+    atomicMerge(fragments: SourceMapMergeInput | SourceMapFragment | EncodedSourceMap | string, options?: SourceMapMergeOptions): Promise<EncodedSourceMap>;
+    reset(map?: EncodedSourceMap | null): EncodedSourceMap | null;
+}
+
+export declare function createSourceMapMergeStore(options?: ConstructorParameters<typeof AtomicSourceMapStore>[0]): AtomicSourceMapStore;
+
+/** Atomically write a map document to `filePath` via temp file + rename. */
+export declare function publishSourceMapFile(filePath: string, map: EncodedSourceMap | string): Promise<string>;
+export declare function mergeSourceMapsToFile(
+    fragments: SourceMapMergeInput,
+    filePath: string,
+    options?: SourceMapMergeOptions
+): Promise<{ path: string; map: EncodedSourceMap }>;
+
+/* Convenience aliases exported from main.js. */
+export declare const mergeSourceMap: typeof mergeSourceMaps;
+export declare const mergeSourceMapsAsync: typeof mergeSourceMaps;
+export declare const atomicMergeSourceMaps: typeof mergeSourceMaps;
+export declare const SourceMapMergeStore: typeof AtomicSourceMapStore;
+export declare const SourceMapMergeService: typeof AtomicSourceMapStore;
+export declare const SourceMapMerger: typeof AtomicSourceMapStore;
+export declare function createAtomicSourceMapMerger(options?: ConstructorParameters<typeof AtomicSourceMapStore>[0]): AtomicSourceMapStore;
+

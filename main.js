@@ -3,6 +3,31 @@ import "./lib/mozilla-ast.js";
 import { minify } from "./lib/minify.js";
 
 export { minify, minify_sync } from "./lib/minify.js";
+export {
+    MERGE_ERROR_CODES,
+    IDENTITY_STRATEGIES,
+    SourceMapMergeError,
+    SourceMapMergeAbortError,
+    isSourceMapMergeAbortError,
+    decodeSourceMapMappings,
+    encodeSourceMapMappings,
+    SourceIdentityRegistry,
+    normalizeSourceMapFragment,
+    mergeSourceMaps,
+    mergeSourceMapsSync,
+    mergeChunkBundle,
+    AtomicSourceMapStore,
+    createSourceMapMergeStore,
+    publishSourceMapFile,
+    mergeSourceMapsToFile,
+    mergeSourceMap,
+    mergeSourceMapsAsync,
+    atomicMergeSourceMaps,
+    SourceMapMergeStore,
+    SourceMapMergeService,
+    SourceMapMerger,
+    createAtomicSourceMapMerger,
+} from "./lib/sourcemap-merge.js";
 export { run_cli as _run_cli } from "./lib/cli.js";
 
 export async function _default_options() {
