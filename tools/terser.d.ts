@@ -129,6 +129,17 @@ export interface WeightedIdentifierMangler extends SimpleIdentifierMangler {
     sort(): void;
 }
 
+/**
+ * A cooperative cancellation token for property mangling. A standard
+ * `AbortSignal` is structurally compatible; a minimal custom token with
+ * `aborted` and/or `throwIfAborted()` is accepted as well.
+ */
+export interface PropertyMangleSignal {
+    readonly aborted?: boolean;
+    readonly reason?: unknown;
+    throwIfAborted?(): void;
+}
+
 export interface ManglePropertiesOptions {
     builtins?: boolean;
     debug?: boolean;
@@ -136,6 +147,32 @@ export interface ManglePropertiesOptions {
     nth_identifier?: SimpleIdentifierMangler | WeightedIdentifierMangler;
     regex?: RegExp | string;
     reserved?: string[];
+    /**
+     * Exact property names that must never be mangled, even when they match
+     * `regex` (for example long-lived private keys such as `_stableCache`
+     * under `regex: /^_/`). Accepts a single name, an array, a `Set` or any
+     * iterable of strings. Merged with `reserved`; the same policy is applied
+     * before and after compression and to the exported `nameCache`.
+     */
+    preserve?: string | string[] | Iterable<string>;
+    /**
+     * Optional cancellation token checked at property-mangling checkpoints.
+     * When aborted, `mangle_properties` rejects with `PropertyMangleCancelled`
+     * (or the signal's abort reason) and no new mappings are published to the
+     * cache or `nameCache`.
+     */
+    signal?: PropertyMangleSignal;
+}
+
+/**
+ * Thrown when property mangling is stopped through its cancellation signal.
+ * A failed run (for example an identifier allocator throwing) surfaces the
+ * original error instead; in both cases the property name cache is committed
+ * atomically only after a successful transform.
+ */
+export declare class PropertyMangleCancelled extends Error {
+    readonly code: 'TERSER_PROP_MANGLE_CANCELLED';
+    constructor(reason?: unknown);
 }
 
 export interface FormatOptions {
@@ -195,6 +232,11 @@ export interface MinifyOptions {
     output?: FormatOptions;
     parse?: ParseOptions;
     safari10?: boolean;
+    /**
+     * Optional cancellation token forwarded to the property-mangling stage
+     * (`mangle.properties.signal`). A standard `AbortSignal` is accepted.
+     */
+    signal?: PropertyMangleSignal;
     sourceMap?: boolean | SourceMapOptions;
     toplevel?: boolean;
 }

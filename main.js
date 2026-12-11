@@ -4,6 +4,7 @@ import { minify } from "./lib/minify.js";
 
 export { minify, minify_sync } from "./lib/minify.js";
 export { run_cli as _run_cli } from "./lib/cli.js";
+export { PropertyMangleCancelled } from "./lib/propmangle.js";
 
 export async function _default_options() {
     const defs = {};

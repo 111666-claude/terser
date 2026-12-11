@@ -110,6 +110,11 @@ a double dash to prevent input files being used as option arguments:
                                 `regex`  Only mangle matched property names.
                                 `only_annotated` Only mangle properties defined with /*@__MANGLE_PROP__*/.
                                 `reserved`  List of names that should not be mangled.
+                                `preserve`  List/Set/iterable of exact names kept
+                                            verbatim even when `regex` matches them
+                                            (the stable-key preserve set).
+                                `signal`  AbortSignal-like token to cancel property
+                                          mangling; no partial nameCache is published.
     -f, --format [options]      Specify format options.
                                 `preamble`  Preamble to prepend to the output. You
                                             can use this to insert a comment, for
@@ -336,6 +341,58 @@ API properties by default (`--mangle-props builtins` to override).
 A regular expression can be used to define which property names should be
 mangled.  For example, `--mangle-props regex=/^_/` will only mangle property
 names that start with an underscore.
+
+The underscore convention is often used for both disposable temporary keys
+and long-lived private keys that back a cache or an external protocol. The
+`preserve` option is the keep-set for those stable keys: every name in it is
+left verbatim even when `regex` matches, while the other matching keys are
+still mangled. `preserve` accepts a single name, an array, a `Set` or any
+iterable of strings and is merged with `reserved`; the same set is applied
+whether or not compression runs first.
+
+```bash
+$ terser app.js -c -m --mangle-props regex=/^_/,preserve=[_stableCache,_protocolKey] --name-cache cache.json -o app.min.js
+```
+
+```javascript
+// input
+var state = {
+    _stableCache: loadCache(),   // long-lived cache key: stays `_stableCache`
+    _protocolKey: "v1",          // external protocol key: stays `_protocolKey`
+    _tempRow: 1,                 // temporary key matching /^_/: mangled
+    "_wireField": 2              // string-accessed key matching the regex: mangled consistently
+};
+state["_tempRow"];
+```
+
+The API equivalent is:
+
+```javascript
+import { minify } from "terser";
+
+const nameCache = {};
+const { code } = await minify(source, {
+    compress: true,
+    nameCache,
+    mangle: {
+        properties: {
+            regex: /^_/,
+            preserve: new Set(["_stableCache", "_protocolKey"]),
+        },
+    },
+});
+// nameCache.props.props only contains mappings for keys that were actually
+// mangled; preserved keys never appear as renamed entries.
+```
+
+Property mappings are staged privately and committed to the cache (and to the
+exported `nameCache`) only after the whole tree has been mangled successfully.
+If the run fails or is cancelled through `mangle.properties.signal` (or the
+top-level `signal` option), the previously published cache is left unchanged
+and no partial mapping is exported; retrying with the same `preserve` set and
+options derives the same policy. A cancellation throws
+`PropertyMangleCancelled` (code `TERSER_PROP_MANGLE_CANCELLED`) unless the
+signal carries its own abort reason.
 
 When you compress multiple files using this option, in order for them to
 work together in the end we need to ensure somehow that one property gets
@@ -987,6 +1044,25 @@ await minify(code, { mangle: { toplevel: true } }).code;
 
 - `reserved` (default: `[]`) — Do not mangle property names listed in the
   `reserved` array.
+
+- `preserve` (default: `null`) — The preserve set of exact property names
+  that must remain verbatim. Accepts a single string, an array of strings, a
+  `Set` or any iterable of strings. Names in this set are never renamed even
+  when `regex` matches them (for example stable private/cache/protocol keys
+  under `regex: /^_/`). `preserve` is merged with `reserved`; the policy is
+  applied identically by the compressor-to-mangler pipeline and is reflected
+  in the exported `nameCache`, where preserved names never appear as
+  mappings. Stale cache entries for names added to `preserve` on a later run
+  are reconciled away on a successful run.
+
+- `signal` (default: `null`) — Optional cancellation token (an
+  `AbortSignal` or any object with `aborted`/`throwIfAborted()`) checked at
+  property-mangling checkpoints. Property mappings are staged in a private
+  map and committed to `cache`/`nameCache` only after the transform succeeds,
+  so cancellation or a thrown error leaves the previously published cache
+  untouched; retrying with the same `preserve` policy yields the same
+  mappings. A top-level `signal` option on `minify()` is forwarded here when
+  `mangle.properties` is enabled.
 
 - `undeclared` (default: `false`) - Mangle those names when they are accessed
   as properties of known top level variables but their declarations are never

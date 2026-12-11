@@ -1,5 +1,19 @@
 # Changelog
 
+## Unreleased
+
+- `mangle.properties` gains a `preserve` set (a name, array, `Set` or iterable)
+  of exact property names that stay verbatim even when `regex` matches them,
+  so long-lived private/cache/protocol keys are no longer renamed by an
+  underscore regex. It is merged with `reserved` and the same policy applies
+  across compression and the exported `nameCache`.
+- Property name mappings are staged and committed to the property cache and
+  `nameCache` only after mangling completes successfully. A failure or
+  cancellation via `mangle.properties.signal` (or the top-level `signal`
+  option) no longer publishes partial mappings; retrying with the same
+  preserve policy is deterministic. Cancellation throws the exported
+  `PropertyMangleCancelled` error (`TERSER_PROP_MANGLE_CANCELLED`).
+
 ## v5.51.2
 
 - Roll back fix for ambiguously scoped default args, due to issues that came up without clear reproduction
