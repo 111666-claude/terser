@@ -3,6 +3,12 @@ import "./lib/mozilla-ast.js";
 import { minify } from "./lib/minify.js";
 
 export { minify, minify_sync } from "./lib/minify.js";
+export {
+    TerserError,
+    ConstantEvaluationError,
+    BigIntModuloByZeroError,
+    TerserErrorCode,
+} from "./lib/error.js";
 export { run_cli as _run_cli } from "./lib/cli.js";
 
 export async function _default_options() {

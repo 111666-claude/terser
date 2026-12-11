@@ -217,3 +217,56 @@ export interface SourceMapOptions {
 
 export function minify(files: string | string[] | { [file: string]: string }, options?: MinifyOptions): Promise<MinifyOutput>;
 export function minify_sync(files: string | string[] | { [file: string]: string }, options?: MinifyOptions): MinifyOutput;
+
+/**
+ * Stable machine-readable codes for Terser errors. Batch callers should branch
+ * on `TerserError#code` instead of matching on `Error#message`.
+ */
+export const TerserErrorCode: {
+    readonly CONSTANT_EVALUATION_FAILED: "CONSTANT_EVALUATION_FAILED";
+    readonly BIGINT_MODULO_BY_ZERO: "BIGINT_MODULO_BY_ZERO";
+    readonly BIGINT_DIVISION_BY_ZERO: "BIGINT_DIVISION_BY_ZERO";
+};
+
+/** Source location carried by coded Terser errors. `line` is 1-based;
+ *  `col`/`pos` are 0-based (matching the parser's JS_Parse_Error). */
+export interface TerserErrorPosition {
+    filename?: string;
+    line?: number;
+    col?: number;
+    /** Same column as `col`, expressed in the 1-based convention. */
+    column?: number;
+    pos?: number;
+}
+
+export interface TerserErrorOptions extends TerserErrorPosition {
+    code?: string;
+    /** AST node whose `start` token provides the position. */
+    node?: unknown;
+    operator?: string;
+    cause?: unknown;
+}
+
+/** Base class for public, coded Terser errors. */
+export class TerserError extends Error implements TerserErrorPosition {
+    code: string;
+    filename?: string;
+    line?: number;
+    col?: number;
+    column?: number;
+    pos?: number;
+    operator?: string;
+    cause?: unknown;
+    constructor(message: string, options?: TerserErrorOptions);
+}
+
+/** Raised when constant folding encounters an invalid constant expression
+ *  (for example `1n % 0n`). Distinct from parser `SyntaxError`. */
+export class ConstantEvaluationError extends TerserError {
+    constructor(message?: string, options?: TerserErrorOptions);
+}
+
+/** Raised when evaluating BigInt modulo (`%`) with a zero divisor. */
+export class BigIntModuloByZeroError extends ConstantEvaluationError {
+    constructor(node?: unknown, cause?: unknown);
+}
