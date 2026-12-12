@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Keep parentheses around a sequence used as a dynamic `import()` argument, so `import((a, b))` stays a single specifier and folds like the same expression in a static position.
+- Stage `nameCache` / `mangle.cache` mappings and publish them only after a run succeeds. An invalid input or a compression failure no longer discards or half-writes the cache shared by other modules.
+- Reset per-run walker state on a reused `Compressor`, so a previous module's directives (such as `"use strict"`) or a failed run cannot change the next module's output.
+
 ## v5.51.2
 
 - Roll back fix for ambiguously scoped default args, due to issues that came up without clear reproduction
